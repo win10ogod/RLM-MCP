@@ -55,6 +55,19 @@ Your client's LLM uses the provided tools to:
 5. **Execute code** - Manipulate data with JavaScript
 6. **Build answer** - Incrementally construct the response
 
+## FAQ: How does long text actually reach the server?
+
+A fair question (raised in issue #1): if you paste a huge prompt into the chat, doesn't it hit the provider's context limit before any RLM tool ever runs?
+
+Yes — pasting a long document into a chat box hits the provider's limit first, with or without this server. The RLM pattern is precisely about *not* doing that: the long text lives on the server side, and the LLM only ever sees bounded views of it.
+
+- **Loading is a tool call, not a chat paste.** `rlm_load_context` receives the text as its `context` argument (`src/schemas/tools.ts`); there is no file-path parameter. In pure chat use the model still has to emit that argument, so the practical ways to get text in without spending the window are the bounded options below.
+- **Once loaded, the text lives in the session, not in the window.** `SessionManager.loadContext` stores the full content server-side (`src/services/session-manager.ts`), and the load response returns only metadata — never the content itself (`src/tools/rlm-tools.ts`). So a large document does not stay in (or echo back into) the conversation.
+- **Every later read is bounded.** `rlm_read_context` takes explicit start/end positions, `rlm_get_chunks` returns only the selected chunks, and `rlm_search_context` returns matched sections — the LLM analyzes a document slice by slice, re-reading only what it needs.
+- **The fully out-of-band path: HTTP mode.** `node dist/index.js --http` serves the MCP endpoint at `POST /mcp` (`src/index.ts`), so a script or curl can upload the document first; the model's conversation then only carries the bounded tool results.
+
+Note on reloading: loading the same `context_id` twice replaces that context (`session.contexts.set` in `src/services/session-manager.ts`). To assemble one corpus from several loads, use a distinct `context_id` per load.
+
 ## Installation
 
 ```bash
